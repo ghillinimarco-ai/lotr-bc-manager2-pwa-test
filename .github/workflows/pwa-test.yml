@@ -1,0 +1,161 @@
+
+name: Deploy PWA Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  SOURCE_REPOSITORY: ghillinimarco-ai/lotr-bc-manager2
+  SOURCE_COMMIT: 52dfc2772f1e626362d58cfaf54f16eec6f5791c
+
+jobs:
+  build:
+    name: Build PWA Test
+    if: github.repository == 'ghillinimarco-ai/lotr-bc-manager2-pwa-test' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Recupera sorgenti candidati
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ env.SOURCE_REPOSITORY }}
+          ref: ${{ env.SOURCE_COMMIT }}
+          path: source
+          persist-credentials: false
+
+      - name: Verifica commit di origine
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ACTUAL_COMMIT=$(git rev-parse HEAD)
+
+          echo "Commit atteso:   $SOURCE_COMMIT"
+          echo "Commit rilevato: $ACTUAL_COMMIT"
+
+          if [ "$ACTUAL_COMMIT" != "$SOURCE_COMMIT" ]; then
+            echo "[ERROR] Commit di origine non corrispondente"
+            exit 1
+          fi
+
+          echo "[OK] Commit candidato verificato"
+
+      - name: Configura Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Valida codice applicazione
+        working-directory: source
+        run: node scripts/validate-code.cjs
+
+      - name: Prepara il sito di prova
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          sudo apt-get update -qq
+          sudo apt-get install -y imagemagick
+
+          mkdir -p site
+          cp -a source/www/. site/
+
+          TEST_VERSION="pwa-test-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+
+          echo "Versione PWA di prova: $TEST_VERSION"
+
+          grep -Fq '__BUILD_VERSION__' site/sw.js
+
+          sed -i "s/__BUILD_VERSION__/${TEST_VERSION}/g" site/sw.js
+
+          for s in 180 192 512; do
+            convert source/icon-only.png \
+              -resize ${s}x${s} \
+              -background '#000000' \
+              -alpha remove \
+              -alpha off \
+              site/icon-$s.png
+          done
+
+          printf '%s\n' \
+            "Environment: PWA TEST" \
+            "Source repository: $SOURCE_REPOSITORY" \
+            "Source commit: $SOURCE_COMMIT" \
+            "Test version: $TEST_VERSION" \
+            > site/test-version.txt
+
+          echo "[OK] Sito PWA di prova preparato"
+
+      - name: Verifica risorse PWA
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for file in \
+            index.html \
+            manifest.webmanifest \
+            sw.js \
+            styles.css \
+            icon-180.png \
+            icon-192.png \
+            icon-512.png \
+            js/pwa-update.js \
+            js/storage-bootstrap.js \
+            test-version.txt
+          do
+            if [ ! -s "site/$file" ]; then
+              echo "[ERROR] Risorsa mancante: $file"
+              exit 1
+            fi
+
+            echo "[OK] $file"
+          done
+
+          if grep -Fq '__BUILD_VERSION__' site/sw.js; then
+            echo "[ERROR] Service Worker non versionato"
+            exit 1
+          fi
+
+          node --check site/sw.js
+
+          echo ""
+          cat site/test-version.txt
+
+          echo ""
+          echo "=== PWA TEST BUILD VALIDATION PASSED ==="
+
+      - name: Configura GitHub Pages
+        uses: actions/configure-pages@v6
+
+      - name: Carica Artifact PWA
+        uses: actions/upload-pages-artifact@v5
+        with:
+          name: github-pages
+          path: site
+
+  deploy:
+    name: Deploy PWA Test
+    needs: build
+    if: github.repository == 'ghillinimarco-ai/lotr-bc-manager2-pwa-test' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Pubblica PWA di prova
+        id: deployment
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages
