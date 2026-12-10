@@ -15,7 +15,7 @@ concurrency:
 
 env:
   SOURCE_REPOSITORY: ghillinimarco-ai/lotr-bc-manager2
-  SOURCE_COMMIT: 9765d806b4581b0cde0aff1490902a0c7eda0507
+  SOURCE_COMMIT: 50361948a9281a7581fa9da2c62f3ec5ec7c70c8
 
 jobs:
   build:
