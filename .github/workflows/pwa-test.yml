@@ -15,7 +15,7 @@ concurrency:
 
 env:
   SOURCE_REPOSITORY: ghillinimarco-ai/lotr-bc-manager2
-  SOURCE_COMMIT: 1a3c545e643f2e2772c17e90ceed87643928bb42
+  SOURCE_COMMIT: 59717ca58aab74fbe87181c9f28b108d0becff99
 jobs:
   build:
     name: Build PWA Test
